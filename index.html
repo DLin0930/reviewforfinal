@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>班級單字大亂鬥 (6組音效版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif, monospace;
+            background-color: #FFDE00; /* 普普黃 */
+            overflow-x: hidden;
+            transition: background-color 0.5s ease;
+            user-select: none;
+        }
+
+        /* 核心普普風樣式 */
+        .neo-border { border: 4px solid black; }
+        .neo-border-thick { border: 6px solid black; }
+        .neo-shadow { box-shadow: 6px 6px 0px 0px black; }
+        .neo-shadow-sm { box-shadow: 3px 3px 0px 0px black; }
+        
+        .active-press:active {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0px 0px black;
+        }
+
+        /* 卡片翻轉動畫 */
+        .slot-container { perspective: 1000px; }
+        .slot-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            transform-style: preserve-3d;
+        }
+        .slot-inner.is-flipped { transform: rotateY(180deg); }
+        .slot-front, .slot-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            text-align: center;
+            border-radius: 1.5rem;
+        }
+        .slot-back {
+            transform: rotateY(180deg);
+            background-color: #FF00E4;
+            color: white;
+        }
+
+        /* 魔王關卡樣式 */
+        body.boss-mode {
+            background-color: #2a0a38;
+            background-image: repeating-linear-gradient(45deg, #3a0a48 0, #3a0a48 10px, #2a0a38 10px, #2a0a38 20px);
+        }
+        .boss-mode .slot-front { background-color: #ff2a2a; color: white; border-color: white; }
+        .boss-mode .slot-back { background-color: #000; color: #ff2a2a; border-color: #ff2a2a; }
+        .boss-mode .neo-border, .boss-mode .neo-border-thick { border-color: white; }
+        .boss-mode .text-black { color: white; }
+        
+        /* 震動動畫 */
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+        .shake-hard { animation: shake 0.5s infinite; }
+
+        /* 紙屑特效 */
+        .confetti {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            background-color: #f00;
+            animation: fall linear forwards;
+            pointer-events: none;
+            z-index: 9999;
+        }
+        @keyframes fall {
+            to { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+        }
+
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col p-2 md:p-6" onclick="initAudio()">
+
+    <!-- 頂部資訊欄 -->
+    <div class="flex justify-between items-center mb-4 bg-white neo-border p-3 rounded-xl neo-shadow-sm z-10 relative">
+        <h1 class="text-2xl md:text-3xl font-black italic uppercase tracking-tighter text-black flex items-center gap-2">
+            CLASS BATTLE <span class="text-xs md:text-sm bg-black text-white px-2 py-1 rounded not-italic">6 TEAMS</span>
+        </h1>
+        
+        <div class="flex items-center gap-4">
+            <div id="deck-status" class="font-bold text-sm text-gray-600 hidden md:block">
+                剩餘單字: <span id="deck-count">100</span>
+            </div>
+            <!-- 靜音開關 -->
+            <button id="mute-btn" onclick="toggleMute(event)" class="bg-yellow-300 neo-border p-2 rounded-full hover:bg-yellow-400 active-press">
+                🔊
+            </button>
+            <button onclick="resetGame()" class="bg-gray-200 hover:bg-red-400 neo-border px-3 py-1 rounded text-xs font-bold active-press text-black">
+                重置
+            </button>
+        </div>
+    </div>
+
+    <!-- 主區域 -->
+    <div class="flex-grow grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-[1600px] mx-auto w-full">
+        
+        <!-- 左側：控制區 (佔 8 份) -->
+        <div class="lg:col-span-8 flex flex-col gap-4">
+            
+            <!-- 點名區 -->
+            <div class="bg-cyan-300 neo-border rounded-2xl p-4 flex items-center justify-between neo-shadow-sm relative overflow-hidden">
+                <div class="flex flex-col md:flex-row items-center gap-4 w-full">
+                    <button onclick="pickStudent()" class="w-full md:w-auto bg-white neo-border px-6 py-2 rounded-xl font-black text-xl hover:bg-pink-400 active-press text-black whitespace-nowrap">
+                        🎲 抽學生
+                    </button>
+                    <div id="student-display" class="flex-grow text-center text-2xl md:text-4xl font-black bg-black text-white px-4 py-2 rounded-lg opacity-20 transition-opacity duration-300">
+                        第 <span id="group-num" class="text-yellow-400">?</span> 組 — <span id="student-num" class="text-pink-400">?</span> 號
+                    </div>
+                </div>
+            </div>
+
+            <!-- 卡片區 -->
+            <div class="grid grid-cols-3 gap-3 md:gap-4 h-full min-h-[250px] md:min-h-[300px]">
+                <!-- 卡片產生器 -->
+                <script>
+                    for(let i=0; i<3; i++) {
+                        document.write(`
+                        <div class="slot-container cursor-pointer h-40 md:h-80" onclick="toggleFlip(${i})">
+                            <div id="slot-inner-${i}" class="slot-inner neo-border-thick bg-white rounded-3xl neo-shadow">
+                                <div class="slot-front">
+                                    <span class="text-[10px] md:text-xs font-bold uppercase mb-2 bg-cyan-200 px-2 neo-border text-black">Chinese</span>
+                                    <h2 id="slot-c-${i}" class="text-xl md:text-3xl font-black leading-tight text-black break-words px-1">準備中</h2>
+                                    <button onclick="event.stopPropagation(); speak(${i})" class="mt-auto mb-2 p-1 md:p-2 bg-black text-white rounded-full flex items-center gap-1 px-3 hover:scale-110 transition-transform">
+                                        🔊 <span class="text-[10px] md:text-xs font-bold">聽發音</span>
+                                    </button>
+                                </div>
+                                <div class="slot-back">
+                                    <span id="slot-p-${i}" class="text-sm font-bold neo-border bg-white text-black px-2 mb-2">?</span>
+                                    <h2 id="slot-w-${i}" class="text-2xl md:text-4xl font-black uppercase italic break-all px-2">???</h2>
+                                </div>
+                            </div>
+                        </div>
+                        `);
+                    }
+                </script>
+            </div>
+
+            <!-- SPIN 按鈕 -->
+            <button onclick="spinAll()" id="spin-btn" class="w-full relative active-press group mt-2">
+                <div class="bg-black absolute inset-0 translate-x-2 translate-y-2 rounded-2xl group-hover:translate-x-1 group-hover:translate-y-1 transition-all"></div>
+                <div id="spin-btn-face" class="relative bg-[#FF00E4] neo-border-thick py-4 md:py-6 rounded-2xl flex items-center justify-center gap-4 transition-all">
+                    <span class="text-4xl md:text-6xl font-black text-white italic tracking-tighter uppercase drop-shadow-md">
+                        SPIN!
+                    </span>
+                </div>
+            </button>
+            
+            <div id="boss-alert" class="hidden text-center animate-pulse mt-2">
+                <span class="bg-red-600 text-white px-4 py-1 text-2xl font-black border-2 border-white transform -rotate-1 inline-block shadow-lg">⚠️ BOSS LEVEL - 雙倍積分! ⚠️</span>
+            </div>
+        </div>
+
+        <!-- 右側：計分與計時 (佔 4 份) -->
+        <div class="lg:col-span-4 flex flex-col gap-4">
+            
+            <!-- 計時器 -->
+            <div class="bg-white neo-border p-4 rounded-2xl neo-shadow-sm flex flex-col items-center">
+                <div class="w-full h-4 bg-gray-200 border-2 border-black rounded-full overflow-hidden mb-2">
+                    <div id="timer-bar" class="h-full bg-[#00F0FF] transition-all duration-1000" style="width: 100%"></div>
+                </div>
+                <div class="flex items-center justify-between w-full">
+                    <button onclick="toggleTimer()" class="text-black bg-gray-100 p-2 rounded-lg neo-border hover:bg-yellow-300 active-press">⏯️</button>
+                    <div id="timer-display" class="text-5xl md:text-6xl font-black text-black">30</div>
+                    <button onclick="resetTimer()" class="text-black bg-gray-100 p-2 rounded-lg neo-border hover:bg-yellow-300 active-press">🔄</button>
+                </div>
+            </div>
+
+            <!-- 6組計分板 -->
+            <div class="bg-white neo-border-thick p-4 rounded-2xl neo-shadow flex-grow flex flex-col">
+                <h3 class="text-xl md:text-2xl font-black text-center mb-4 underline decoration-4 decoration-[#FF00E4] text-black italic">SCORE BOARD</h3>
+                <div class="grid grid-cols-2 gap-3 flex-grow content-start">
+                    <script>
+                        const teamColors = ['bg-red-100', 'bg-orange-100', 'bg-yellow-100', 'bg-green-100', 'bg-blue-100', 'bg-purple-100'];
+                        for(let i=1; i<=6; i++) {
+                            document.write(`
+                            <div class="${teamColors[i-1]} neo-border p-2 rounded-xl relative flex flex-col items-center justify-center min-h-[90px]">
+                                <span class="absolute -top-3 -left-2 bg-black text-white text-xs px-2 font-black italic rounded">G${i}</span>
+                                <div class="text-4xl font-black text-black" id="score-g${i}">0</div>
+                                <div class="flex gap-2 w-full justify-center mt-1">
+                                    <button onclick="changeScore(${i}, -1)" class="w-8 h-8 bg-white border-2 border-black rounded hover:bg-gray-200 font-bold text-red-600 active:scale-90">-</button>
+                                    <button onclick="changeScore(${i}, 1)" class="w-8 h-8 bg-white border-2 border-black rounded hover:bg-gray-200 font-bold text-green-600 active:scale-90">+</button>
+                                </div>
+                            </div>
+                            `);
+                        }
+                    </script>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JS 邏輯 -->
+    <script>
+        // 音效管理器 (Web Audio API)
+        const SFX = {
+            ctx: null,
+            isMuted: false,
+            init: function() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+            playTone: function(freq, type, duration, vol=0.1) {
+                if (this.isMuted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            },
+            click: function() { this.playTone(800, 'square', 0.1, 0.05); },
+            spinTick: function() { this.playTone(400, 'sawtooth', 0.05, 0.05); },
+            stop: function() { this.playTone(150, 'square', 0.2, 0.1); },
+            win: function() {
+                if (this.isMuted || !this.ctx) return;
+                [523.25, 659.25, 783.99, 1046.50].forEach((f, i) => { // C major arpeggio
+                    setTimeout(() => this.playTone(f, 'square', 0.2, 0.1), i * 100);
+                });
+            },
+            loss: function() {
+                if (this.isMuted || !this.ctx) return;
+                this.playTone(300, 'sawtooth', 0.3, 0.1);
+                setTimeout(() => this.playTone(200, 'sawtooth', 0.4, 0.1), 200);
+            },
+            boss: function() {
+                if (this.isMuted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(100, this.ctx.currentTime);
+                osc.frequency.linearRampToValueAtTime(800, this.ctx.currentTime + 0.5);
+                gain.gain.value = 0.1;
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.5);
+            }
+        };
+
+        function initAudio() { SFX.init(); }
+        function toggleMute(e) {
+            e.stopPropagation();
+            SFX.isMuted = !SFX.isMuted;
+            document.getElementById('mute-btn').innerText = SFX.isMuted ? '🔇' : '🔊';
+        }
+
+        // 資料庫
+        const FULL_VOCAB_DATA = [
+            { w: "detailed", p: "adj.", c: "詳細的；細緻的" }, { w: "detail", p: "n.", c: "細節" }, { w: "mess", p: "n.", c: "凌亂；髒亂" },
+            { w: "messy", p: "adj.", c: "凌亂的" }, { w: "express", p: "vt.", c: "表達" }, { w: "expression", p: "n.", c: "表達" },
+            { w: "opinion", p: "n.", c: "想法；意見" }, { w: "contrast", p: "v./n.", c: "對比；對照" }, { w: "horror", p: "n.", c: "恐懼" },
+            { w: "horrible", p: "adj.", c: "可怕的" }, { w: "horrify", p: "vt.", c: "使驚嚇" }, { w: "innocence", p: "n.", c: "純真" },
+            { w: "innocent", p: "adj.", c: "無辜的" }, { w: "violence", p: "n.", c: "暴力" }, { w: "violent", p: "adj.", c: "暴力的" },
+            { w: "visual", p: "adj.", c: "視覺的" }, { w: "pollution", p: "n.", c: "汙染" }, { w: "pollute", p: "vt.", c: "汙染" },
+            { w: "permission", p: "n.", c: "許可" }, { w: "permit", p: "vt.", c: "許可" }, { w: "effort", p: "n.", c: "努力" },
+            { w: "community", p: "n.", c: "社區" }, { w: "associate", p: "vt.", c: "聯想" }, { w: "association", p: "n.", c: "聯想" },
+            { w: "criminal", p: "adj./n.", c: "犯罪的；罪犯" }, { w: "crime", p: "n.", c: "犯罪" }, { w: "destructive", p: "adj.", c: "毀滅性的" },
+            { w: "destroy", p: "vt.", c: "破壞" }, { w: "destruction", p: "n.", c: "破壞" }, { w: "come in", p: "phr.", c: "具有（形狀等）" },
+            { w: "stand for", p: "phr.", c: "代表" }, { w: "nothing but", p: "phr.", c: "只不過是" }, { w: "get rid of", p: "phr.", c: "擺脫" },
+            { w: "when it comes to", p: "phr.", c: "當談到...時" }, { w: "director", p: "n.", c: "導演" }, { w: "documentary", p: "n.", c: "紀錄片" },
+            { w: "industry", p: "n.", c: "產業" }, { w: "photographer", p: "n.", c: "攝影師" }, { w: "capture", p: "vt.", c: "拍攝" },
+            { w: "proof", p: "n.", c: "證據" }, { w: "damage", p: "n.", c: "損害" }, { w: "effect", p: "n.", c: "影響" },
+            { w: "conservation", p: "n.", c: "保護" }, { w: "record", p: "vt.", c: "記錄" }, { w: "disaster", p: "n.", c: "災難" },
+            { w: "bury", p: "vt.", c: "掩埋" }, { w: "shed", p: "vt.", c: "流下" }, { w: "prevent", p: "vt.", c: "預防" },
+            { w: "tragedy", p: "n.", c: "悲劇" }, { w: "masterpiece", p: "n.", c: "傑作" }, { w: "scenery", p: "n.", c: "風景" },
+            { w: "impact", p: "n.", c: "影響" }, { w: "grateful", p: "adj.", c: "感激的" }, { w: "start out", p: "phr.", c: "開始" },
+            { w: "no longer", p: "phr.", c: "不再" }, { w: "on the contrary", p: "phr.", c: "相反地" }, { w: "tear at one's heart", p: "phr.", c: "傷心欲絕" },
+            { w: "pay off", p: "phr.", c: "得到回報" }, { w: "familiar", p: "adj.", c: "熟悉的" }, { w: "urge", p: "v./n.", c: "催促" },
+            { w: "strategy", p: "n.", c: "策略" }, { w: "visible", p: "adj.", c: "看得見的" }, { w: "purchase", p: "v./n.", c: "購買" },
+            { w: "profitable", p: "adj.", c: "有利潤的" }, { w: "profit", p: "v./n.", c: "利潤" }, { w: "similarly", p: "adv.", c: "同樣地" },
+            { w: "similar", p: "adj.", c: "相似的" }, { w: "similarity", p: "n.", c: "相似性" }, { w: "aim", p: "n./v.", c: "目的" },
+            { w: "impulse", p: "n.", c: "衝動" }, { w: "display", p: "v./n.", c: "展示" }, { w: "offer", p: "v./n.", c: "提供" },
+            { w: "customer", p: "n.", c: "顧客" }, { w: "advantage", p: "n.", c: "優勢" }, { w: "eventually", p: "adv.", c: "最後" },
+            { w: "trap", p: "v./n.", c: "困住" }, { w: "aware", p: "adj.", c: "意識到" }, { w: "awareness", p: "n.", c: "意識" },
+            { w: "clever", p: "adj.", c: "聰明的" }, { w: "be likely to", p: "phr.", c: "有可能會" }, { w: "within reach", p: "phr.", c: "伸手可及" },
+            { w: "line up", p: "phr.", c: "排隊" }, { w: "take advantage of", p: "phr.", c: "利用" }, { w: "set up", p: "phr.", c: "設立" },
+            { w: "start off", p: "phr.", c: "開始" }, { w: "triumph", p: "n.", c: "勝利" }, { w: "apply", p: "vi.", c: "申請" },
+            { w: "application", p: "n.", c: "申請" }, { w: "applicant", p: "n.", c: "申請人" }, { w: "instrument", p: "n.", c: "樂器；儀器" },
+            { w: "somehow", p: "adv.", c: "以某種方式" }, { w: "barely", p: "adv.", c: "幾乎不" }, { w: "bare", p: "adj.", c: "赤裸的" },
+            { w: "invaluable", p: "adj.", c: "非常寶貴的" }, { w: "encouragement", p: "n.", c: "鼓勵" }, { w: "encourage", p: "vt.", c: "鼓勵" },
+            { w: "discourage", p: "vt.", c: "阻止" }, { w: "concert", p: "n.", c: "音樂會" }, { w: "receive", p: "vt.", c: "收到" },
+            { w: "dazzle", p: "vt.", c: "使讚嘆" }, { w: "potential", p: "n./adj.", c: "潛力" }, { w: "scream", p: "n./v.", c: "尖叫" },
+            { w: "dizzy", p: "adj.", c: "頭暈的" }, { w: "overseas", p: "adv./adj.", c: "海外" }, { w: "determination", p: "n.", c: "決心" },
+            { w: "determine", p: "vt.", c: "決定" }, { w: "faith", p: "n.", c: "信心" }, { w: "pursue", p: "vt.", c: "追求" },
+            { w: "pursuit", p: "n.", c: "追求" }, { w: "make a living", p: "phr.", c: "謀生" }, { w: "look forward to", p: "phr.", c: "期待" },
+            { w: "get carried away", p: "phr.", c: "陶醉" }, { w: "as soon as", p: "phr.", c: "一...就..." }
+        ];
+
+        let currentDeck = [...FULL_VOCAB_DATA];
+        let currentCards = [];
+        let scores = {1:0, 2:0, 3:0, 4:0, 5:0, 6:0};
+        let isBossMode = false;
+        let spinning = false;
+        let revealed = [false, false, false];
+        let timeLeft = 30;
+        let timerInterval = null;
+
+        window.onload = () => {
+            updateDeckCount();
+            // 第一個點擊頁面時啟動音效環境 (因為瀏覽器政策)
+            document.body.addEventListener('click', () => SFX.init(), { once: true });
+        };
+
+        function drawUniqueCards(count) {
+            if (currentDeck.length < count) {
+                alert("單字已全部跑完一輪！重新洗牌！");
+                currentDeck = [...FULL_VOCAB_DATA];
+            }
+            const drawn = [];
+            for (let i = 0; i < count; i++) {
+                const randomIndex = Math.floor(Math.random() * currentDeck.length);
+                drawn.push(currentDeck[randomIndex]);
+                currentDeck.splice(randomIndex, 1);
+            }
+            updateDeckCount();
+            return drawn;
+        }
+
+        function updateDeckCount() { document.getElementById('deck-count').innerText = currentDeck.length; }
+
+        function pickStudent() {
+            SFX.click();
+            const display = document.getElementById('student-display');
+            display.classList.remove('opacity-20');
+            
+            let count = 0;
+            const interval = setInterval(() => {
+                SFX.spinTick(); // 音效
+                document.getElementById('group-num').innerText = Math.ceil(Math.random() * 6);
+                document.getElementById('student-num').innerText = Math.ceil(Math.random() * 6);
+                count++;
+                if(count > 12) {
+                    clearInterval(interval);
+                    SFX.stop();
+                }
+            }, 60);
+        }
+
+        function checkBossMode() {
+            const chance = Math.random();
+            const body = document.body;
+            const alert = document.getElementById('boss-alert');
+            
+            if (chance < 0.15) { // 15% 機率
+                isBossMode = true;
+                body.classList.add('boss-mode', 'shake-hard');
+                alert.classList.remove('hidden');
+                SFX.boss(); // 魔王音效
+                setTimeout(() => body.classList.remove('shake-hard'), 600);
+            } else {
+                isBossMode = false;
+                body.classList.remove('boss-mode');
+                alert.classList.add('hidden');
+            }
+        }
+
+        function spinAll() {
+            if (spinning) return;
+            spinning = true;
+            SFX.click();
+            
+            // 修正：在開始轉動前，強制將所有卡片翻回正面 (中文面)
+            // 這裡不呼叫 toggleFlip，因為它會被 spinning=true 擋住
+            for(let i=0; i<3; i++) {
+                const inner = document.getElementById(`slot-inner-${i}`);
+                if (inner.classList.contains('is-flipped')) {
+                    inner.classList.remove('is-flipped');
+                    revealed[i] = false;
+                }
+            }
+
+            checkBossMode();
+            currentCards = drawUniqueCards(3);
+
+            // 轉動過程
+            let spinTicks = 0;
+            const tickInterval = setInterval(() => {
+                if(spinTicks % 3 === 0) SFX.spinTick();
+                spinTicks++;
+            }, 50);
+
+            setTimeout(() => {
+                clearInterval(tickInterval);
+                for(let i=0; i<3; i++) {
+                    const front = document.querySelector(`#slot-inner-${i} .slot-front h2`);
+                    front.innerText = "???";
+                    setTimeout(() => {
+                        updateSlotData(i, currentCards[i]);
+                        SFX.stop(); // 停止音效
+                        // 小震動
+                        const card = document.querySelector(`#slot-inner-${i}`).parentElement;
+                        card.style.transform = "scale(0.95)";
+                        setTimeout(() => card.style.transform = "scale(1)", 100);
+                    }, 400 + (i * 200));
+                }
+                spinning = false;
+                resetTimer();
+            }, 500);
+        }
+
+        function updateSlotData(index, data) {
+            document.getElementById(`slot-c-${index}`).innerText = data.c;
+            document.getElementById(`slot-w-${index}`).innerText = data.w;
+            document.getElementById(`slot-p-${index}`).innerText = data.p;
+        }
+
+        function toggleFlip(index) {
+            if (spinning) return;
+            SFX.click();
+            const inner = document.getElementById(`slot-inner-${index}`);
+            revealed[index] = !inner.classList.contains('is-flipped');
+            if (revealed[index]) inner.classList.add('is-flipped');
+            else inner.classList.remove('is-flipped');
+        }
+
+        function speak(index) {
+            if (!currentCards[index]) return;
+            const u = new SpeechSynthesisUtterance(currentCards[index].w);
+            u.lang = 'en-US';
+            window.speechSynthesis.speak(u);
+        }
+
+        function fireConfetti() {
+            for(let i=0; i<20; i++) {
+                const el = document.createElement('div');
+                el.classList.add('confetti');
+                el.style.left = Math.random() * 100 + 'vw';
+                el.style.backgroundColor = `hsl(${Math.random()*360}, 100%, 50%)`;
+                el.style.animationDuration = (Math.random() * 2 + 1) + 's';
+                document.body.appendChild(el);
+                setTimeout(() => el.remove(), 3000);
+            }
+        }
+
+        function changeScore(group, delta) {
+            let finalDelta = delta;
+            if (isBossMode && delta > 0) finalDelta = delta * 2;
+            
+            scores[group] += finalDelta;
+            if (scores[group] < 0) scores[group] = 0;
+            
+            document.getElementById(`score-g${group}`).innerText = scores[group];
+            
+            if (delta > 0) {
+                SFX.win();
+                if(isBossMode || scores[group] % 5 === 0) fireConfetti();
+            } else {
+                SFX.loss();
+            }
+        }
+
+        function resetGame() {
+            if(confirm("確定要重置所有分數和牌堆嗎？")) {
+                scores = {1:0, 2:0, 3:0, 4:0, 5:0, 6:0};
+                for(let i=1; i<=6; i++) document.getElementById(`score-g${i}`).innerText = 0;
+                currentDeck = [...FULL_VOCAB_DATA];
+                updateDeckCount();
+                document.body.classList.remove('boss-mode');
+                document.getElementById('boss-alert').classList.add('hidden');
+                SFX.loss();
+            }
+        }
+
+        function toggleTimer() {
+            SFX.click();
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            } else {
+                timerInterval = setInterval(() => {
+                    timeLeft--;
+                    updateTimerDisplay();
+                    if (timeLeft <= 0) {
+                        clearInterval(timerInterval);
+                        SFX.boss(); // 時間到播放警報
+                    }
+                }, 1000);
+            }
+        }
+        function resetTimer() {
+            clearInterval(timerInterval);
+            timerInterval = null;
+            timeLeft = 30;
+            updateTimerDisplay();
+        }
+        function updateTimerDisplay() {
+            document.getElementById('timer-display').innerText = timeLeft;
+            document.getElementById('timer-bar').style.width = (timeLeft/30*100) + "%";
+            if(timeLeft < 5) {
+                document.getElementById('timer-display').classList.add('text-red-500');
+                if(timeLeft > 0) SFX.spinTick(); // 倒數音效
+            }
+            else document.getElementById('timer-display').classList.remove('text-red-500');
+        }
+    </script>
+</body>
+</html>
